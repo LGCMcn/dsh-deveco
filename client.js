@@ -88,6 +88,18 @@
       reload: '刷新状态',
       portInvalid: '端口必须是 1 到 65535 的整数',
       hostRequired: '绑定地址不能为空',
+      disclaimerLoading: '正在加载免责声明…',
+      disclaimerCheckbox: '我已阅读并同意以上免责声明',
+      disclaimerAgree: '同意并启用',
+      disclaimerAgreeing: '正在启用…',
+      disclaimerDecline: '不同意并停用插件',
+      disclaimerDeclining: '正在停用…',
+      disclaimerError: '操作失败',
+      disclaimerDeclinedTitle: '插件已停用',
+      disclaimerDeclinedText: '你未同意免责声明，本插件已停用。可在插件管理中重新启用并再次阅读。',
+      disclaimerVersion: '免责声明版本',
+      disclaimerScrollHint: '请先将免责声明滚动到底部',
+      disclaimerReadDone: '已阅读到底部',
     },
     en: {
       nav: 'DevEco Code',
@@ -139,6 +151,18 @@
       reload: 'Refresh status',
       portInvalid: 'Port must be an integer from 1 through 65535',
       hostRequired: 'Bind host cannot be empty',
+      disclaimerLoading: 'Loading disclaimer…',
+      disclaimerCheckbox: 'I have read and agree to the disclaimer above',
+      disclaimerAgree: 'Agree and enable',
+      disclaimerAgreeing: 'Enabling…',
+      disclaimerDecline: 'Decline and disable plugin',
+      disclaimerDeclining: 'Disabling…',
+      disclaimerError: 'Action failed',
+      disclaimerDeclinedTitle: 'Plugin disabled',
+      disclaimerDeclinedText: 'You did not accept the disclaimer, so this plugin has been disabled. Re-enable it from plugin management to read it again.',
+      disclaimerVersion: 'Disclaimer version',
+      disclaimerScrollHint: 'Scroll to the end of the disclaimer first',
+      disclaimerReadDone: 'Read to the end',
     },
   };
 
@@ -155,15 +179,28 @@
       var useState = React.useState;
       var useEffect = React.useEffect;
       var useCallback = React.useCallback;
+      var useRef = React.useRef;
 
-      var fallback = (function () {
+      var localeService = null;
+
+      function activeLocale() {
         try {
-          var lang = (typeof navigator !== 'undefined' && navigator.language) || 'zh';
-          return String(lang).toLowerCase().indexOf('zh') === 0 ? DICTS.zh : DICTS.en;
+          if (localeService && typeof localeService.getSnapshot === 'function') {
+            var snapshot = localeService.getSnapshot();
+            if (snapshot && typeof snapshot.active === 'string') {
+              return String(snapshot.active).toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+            }
+          }
+        } catch (e) { /* fall through */ }
+        try {
+          var lang = (typeof navigator !== 'undefined' && (navigator.language || (navigator.languages && navigator.languages[0]))) || 'zh';
+          return String(lang).toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
         } catch (e) {
-          return DICTS.zh;
+          return 'en';
         }
-      })();
+      }
+
+      var fallback = DICTS[activeLocale()];
       var translate = function (key) {
         return fallback[key] || DICTS.en[key] || String(key);
       };
@@ -547,6 +584,190 @@
         );
       }
 
+      // ---- mandatory first-use disclaimer -----------------------------------
+
+      function DisclaimerView() {
+        var statePair = useState({ phase: 'loading', data: null, error: null });
+        var state = statePair[0];
+        var setState = statePair[1];
+
+        var readPair = useState(false);
+        var readToEnd = readPair[0];
+        var setReadToEnd = readPair[1];
+
+        var checkPair = useState(false);
+        var checked = checkPair[0];
+        var setChecked = checkPair[1];
+
+        var busyPair = useState('');
+        var busy = busyPair[0];
+        var setBusy = busyPair[1];
+
+        var notePair = useState('');
+        var note = notePair[0];
+        var setNote = notePair[1];
+
+        var scrollerRef = useRef(null);
+
+        // Re-render when DSH switches language while the dialog is open.
+        var revPair = useState(0);
+        var setRev = revPair[1];
+        useEffect(function () {
+          if (!localeService || typeof localeService.subscribe !== 'function') return undefined;
+          return localeService.subscribe(function () { setRev(function (n) { return n + 1; }); });
+        }, []);
+
+        var load = useCallback(function () {
+          setState({ phase: 'loading', data: null, error: null });
+          request('/disclaimer').then(function (data) {
+            setState({ phase: data.accepted ? 'accepted' : 'prompt', data: data, error: null });
+          }, function (error) {
+            setState({ phase: 'error', data: null, error: String(error && error.message || error) });
+          });
+        }, []);
+
+        useEffect(function () { load(); }, [load]);
+
+        // If the text fits without scrolling, the whole disclaimer is already
+        // visible; otherwise the reader must reach the end of the scroll box.
+        useEffect(function () {
+          if (state.phase !== 'prompt') return;
+          var el = scrollerRef.current;
+          if (el && el.scrollHeight <= el.clientHeight + 4) setReadToEnd(true);
+        }, [state.phase]);
+
+        if (state.phase === 'loading' || state.phase === 'accepted') return null;
+
+        var overlay = {
+          position: 'fixed',
+          inset: 0,
+          zIndex: 2147483000,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '16px',
+          background: 'var(--dsw-alias-bg-mask-3, rgba(0,0,0,0.55))',
+          pointerEvents: 'auto',
+        };
+        var dialog = {
+          display: 'flex',
+          flexDirection: 'column',
+          width: 'min(760px, 100%)',
+          maxHeight: 'calc(100vh - 32px)',
+          background: 'var(--dsw-alias-bg-layer-1, #fff)',
+          color: 'var(--dsw-alias-label-primary, inherit)',
+          border: '1px solid var(--dsw-alias-border-l3, rgba(127,127,127,0.35))',
+          borderRadius: '14px',
+          boxShadow: 'var(--dsw-elevation-prominent, 0 12px 40px rgba(0,0,0,0.3))',
+          overflow: 'hidden',
+        };
+
+        if (state.phase === 'error') {
+          return h('div', { style: overlay },
+            h('div', { style: dialog, role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'deveco-disclaimer-error-title' },
+              h('div', { style: { padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: '12px' } },
+                h('h2', { id: 'deveco-disclaimer-error-title', style: styles.cardTitle }, translate('disclaimerError')),
+                h('p', { style: Object.assign({}, styles.cardDesc, styles.bad) }, state.error),
+                h('div', { style: styles.row },
+                  h('button', { type: 'button', style: styles.buttonPrimary, onClick: load }, translate('reload')),
+                ),
+              ),
+            ),
+          );
+        }
+
+        if (state.phase === 'declined') {
+          return h('div', { style: overlay },
+            h('div', { style: dialog, role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'deveco-disclaimer-declined-title' },
+              h('div', { style: { padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: '12px' } },
+                h('h2', { id: 'deveco-disclaimer-declined-title', style: styles.cardTitle }, translate('disclaimerDeclinedTitle')),
+                h('p', { style: styles.cardDesc }, translate('disclaimerDeclinedText')),
+              ),
+            ),
+          );
+        }
+
+        var data = state.data;
+        var locale = activeLocale();
+        var text = (data && data.texts && data.texts[locale]) || (data && data.texts && data.texts.en) || { title: '', intro: '', sections: [], footer: '' };
+
+        var agree = async function () {
+          if (busy || !readToEnd || !checked) return;
+          setBusy('agree');
+          setNote('');
+          try {
+            await request('/disclaimer/accept', {
+              method: 'POST',
+              body: JSON.stringify({ locale: locale, hash: data.hash, readToEnd: true, acknowledged: true }),
+            });
+            setState({ phase: 'accepted', data: data, error: null });
+          } catch (error) {
+            setNote(String(error && error.message || error));
+            setBusy('');
+          }
+        };
+
+        var decline = async function () {
+          if (busy) return;
+          setBusy('decline');
+          setNote('');
+          try {
+            await request('/disclaimer/decline', { method: 'POST', body: JSON.stringify({}) });
+            setState({ phase: 'declined', data: data, error: null });
+          } catch (error) {
+            setNote(String(error && error.message || error));
+            setBusy('');
+          }
+        };
+
+        var onScroll = function (event) {
+          var el = event.currentTarget;
+          if (el.scrollTop + el.clientHeight >= el.scrollHeight - 8) setReadToEnd(true);
+        };
+
+        var paragraphs = [];
+        paragraphs.push(h('p', { key: 'intro', style: styles.cardDesc }, text.intro));
+        (text.sections || []).forEach(function (section, index) {
+          paragraphs.push(h('h3', { key: 'h-' + index, style: { margin: '16px 0 4px', fontSize: '14px', fontWeight: 600 } }, section.heading));
+          paragraphs.push(h('p', { key: 'p-' + index, style: { margin: 0, fontSize: '13px', lineHeight: 1.65 } }, section.body));
+        });
+        paragraphs.push(h('p', { key: 'footer', style: Object.assign({}, styles.hint, { marginTop: '16px' }) }, text.footer));
+
+        return h('div', { style: overlay },
+          h('div', {
+            style: dialog,
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-labelledby': 'deveco-disclaimer-title',
+          },
+            h('div', { style: { padding: '18px 22px 12px', borderBottom: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.2))' } },
+              h('h2', { id: 'deveco-disclaimer-title', style: Object.assign({}, styles.cardTitle, { fontSize: '18px' }) }, text.title),
+              h('p', { style: Object.assign({}, styles.hint, { marginTop: '6px' }) }, translate('disclaimerVersion') + ' ' + data.version + ' · ' + String(data.hash || '')),
+            ),
+            h('div', { ref: scrollerRef, onScroll: onScroll, tabIndex: 0, style: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 22px', display: 'flex', flexDirection: 'column', gap: '10px', outline: 'none' } }, paragraphs),
+            h('div', { style: { padding: '14px 22px', borderTop: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.2))', display: 'flex', flexDirection: 'column', gap: '10px' } },
+              note ? h('p', { style: Object.assign({}, styles.notice, styles.bad), role: 'alert' }, note) : null,
+              h('div', { style: styles.row },
+                h('span', { style: styles.hint }, readToEnd ? translate('disclaimerReadDone') : translate('disclaimerScrollHint')),
+                h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: readToEnd ? 'pointer' : 'not-allowed', opacity: readToEnd ? 1 : 0.55 } },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: checked,
+                    disabled: !readToEnd || busy !== '',
+                    onChange: function (e) { setChecked(e.target.checked); },
+                  }),
+                  h('span', null, translate('disclaimerCheckbox')),
+                ),
+              ),
+              h('div', { style: styles.row },
+                h('button', { type: 'button', style: styles.buttonDanger, disabled: busy !== '', onClick: decline }, busy === 'decline' ? translate('disclaimerDeclining') : translate('disclaimerDecline')),
+                h('button', { type: 'button', style: Object.assign({}, styles.buttonPrimary, (!readToEnd || !checked || busy !== '') ? { opacity: 0.5, cursor: 'not-allowed' } : {}), disabled: !readToEnd || !checked || busy !== '', onClick: agree }, busy === 'agree' ? translate('disclaimerAgreeing') : translate('disclaimerAgree')),
+              ),
+            ),
+          ),
+        );
+      }
+
       function DevecoIcon(props) {
         var size = props && props.size ? props.size : 18;
         return h('svg', { viewBox: '0 0 36 36', width: size, height: size, 'aria-hidden': 'true', style: { display: 'block' } },
@@ -561,6 +782,10 @@
         apply: function (ctx) {
           try {
             var locale = ctx.get('locale');
+            if (locale) {
+              localeService = locale;
+              fallback = DICTS[activeLocale()];
+            }
             if (locale && typeof locale.register === 'function') {
               var disposeDicts = locale.register(NS, DICTS);
               if (typeof disposeDicts === 'function' && typeof ctx.effect === 'function') {
@@ -602,6 +827,16 @@
                 id: 'dsh-deveco',
                 locale: NS,
               }, function (iconProps) { return h(DevecoIcon, { size: iconProps && iconProps.size }); });
+              disposers.push(dispose);
+              return dispose;
+            }));
+            disposers.push(ctx.slots.inject('shell.overlay', function () {
+              var dispose = ctx.slots.register({
+                name: 'shell.overlay',
+                id: 'dsh-deveco.disclaimer',
+                order: 1000,
+                locale: NS,
+              }, function () { return h(DisclaimerView); });
               disposers.push(dispose);
               return dispose;
             }));

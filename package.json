@@ -1,7 +1,7 @@
 {
   "name": "dsh-deveco",
-  "version": "0.2.1",
-  "description": "DeepSeek Harness plugin for Huawei DevEco Code: native deveco provider, optional OpenAI-compatible /v1 API gateway, and a Web settings page for proxy, host, port, and API keys.",
+  "version": "0.2.2",
+  "description": "DeepSeek Harness plugin for Huawei DevEco Code: first-use disclaimer gate, native deveco provider, optional OpenAI-compatible /v1 API gateway, and a Web settings page for proxy, host, port, and API keys.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "LGCMcn",

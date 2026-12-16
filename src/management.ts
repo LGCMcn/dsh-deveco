@@ -8,6 +8,7 @@
 
 import type http from "node:http"
 import type { AdapterLogger } from "./dsh-adapter.js"
+import type { DisclaimerLocale, DisclaimerService } from "./disclaimer.js"
 import { isLoopbackHostname } from "./openai-gateway.js"
 
 export const MANAGEMENT_ROUTE_BASE = "/deveco-admin"
@@ -265,8 +266,15 @@ async function isOwnerRequest(ctx: ManagementContext, req: http.IncomingMessage)
 /**
  * Register the owner-authenticated management API and the browser settings
  * page. The client half is shipped as `client.js` next to the Host bundle.
+ * Disclaimer endpoints stay reachable before consent, because they are how a
+ * first-time owner reads and accepts the disclaimer; every other action
+ * requires a valid acceptance.
  */
-export function registerManagementUi(ctx: ManagementContext, service: ManagementService): void {
+export function registerManagementUi(
+  ctx: ManagementContext,
+  service: ManagementService,
+  disclaimer: DisclaimerService,
+): void {
   ensureOwnerScope(ctx)
 
   const handler = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
@@ -277,6 +285,36 @@ export function registerManagementUi(ctx: ManagementContext, service: Management
     try {
       const url = new URL(req.url ?? "/", "http://localhost")
       const path = url.pathname.slice(MANAGEMENT_ROUTE_BASE.length) || "/"
+
+      if (req.method === "GET" && path === "/disclaimer") {
+        sendJson(res, 200, { ok: true, ...(await disclaimer.state()) })
+        return
+      }
+      if (req.method === "POST" && path === "/disclaimer/accept") {
+        const body = asRecord(await readBody(req))
+        const locale: DisclaimerLocale = stringValue(body.locale) === "zh" ? "zh" : "en"
+        const state = await disclaimer.accept(locale, {
+          hash: typeof body.hash === "string" ? body.hash : "",
+          readToEnd: body.readToEnd === true,
+          acknowledged: body.acknowledged === true,
+        })
+        sendJson(res, 200, { ok: true, ...state })
+        return
+      }
+      if (req.method === "POST" && path === "/disclaimer/decline") {
+        sendJson(res, 200, { ok: true, ...(await disclaimer.decline()) })
+        return
+      }
+
+      if (!(await disclaimer.state()).accepted) {
+        sendJson(res, 403, {
+          ok: false,
+          code: "disclaimer-required",
+          error: "Read and accept the DevEco Code disclaimer before using this plugin.",
+        })
+        return
+      }
+
       if (req.method === "GET" && path === "/settings") {
         sendJson(res, 200, { ok: true, ...(await service.state()) })
         return

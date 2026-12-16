@@ -20,6 +20,8 @@ DeepSeek Harness (DSH) plugin for **Huawei DevEco Code**. It registers a native
 - A **Web settings page** under **Settings → DevEco Code** (English/Chinese):
   proxy login/logout state, gateway enable switch, bind host, port, API key
   management, and project/developer information.
+- A **first-use disclaimer gate**: nothing starts until the disclaimer is read
+  and accepted in the DSH Web UI.
 - The gateway is loopback-only by default (`127.0.0.1:17129`) and supports
   Bearer-key authentication. A non-loopback bind is refused unless an API key
   is configured.
@@ -45,6 +47,20 @@ without the DSH browser session cookie are rejected. Changing gateway settings
 saves the plugin config through DSH's configuration editor and the plugin
 reloads automatically. Changing the API key takes effect without a restart.
 The page displays only plugin data; it does not read other settings or files.
+
+## First-use disclaimer
+
+On first load after installation (or after the disclaimer text changes), the
+DSH Web UI shows a full-screen disclaimer dialog. The local proxy, the
+`deveco` provider route and the OpenAI-compatible gateway stay off until you
+scroll to the end of the text, tick the agreement box, and click **Agree and
+enable**. Clicking **Decline and disable plugin** disables the plugin through
+the DSH plugin manager.
+
+The consent record is stored in DSH's credential store under
+`dsh-deveco/disclaimer`. It contains only the disclaimer version, a text hash,
+the acceptance time and the language you read; it holds no secret. Changing
+the disclaimer version or its text makes the dialog appear again.
 
 ## Architecture
 
@@ -83,9 +99,9 @@ with your DSH profile name.
 - DSH Desktop: open **Plugins → Add plugin** and use the GitHub spec
   `github:LGCMcn/dsh-deveco` if your build accepts specs there; otherwise run
   the command above with the `dsh` CLI.
-- Prebuilt tarball: download `dsh-deveco-0.2.1.tgz` from the
+- Prebuilt tarball: download `dsh-deveco-0.2.2.tgz` from the
   [releases page](https://github.com/LGCMcn/dsh-deveco/releases) and run
-  `dsh plugin --profile <profile> add ./dsh-deveco-0.2.0.tgz`.
+  `dsh plugin --profile <profile> add ./dsh-deveco-0.2.2.tgz`.
 - Restart DSH if the plugin was installed while DSH was running and the new
   provider or gateway is not visible yet.
 
@@ -260,8 +276,9 @@ registering the same `deveco` route collide with `DUPLICATE_ADAPTER`.
 ## Verification
 
 - TypeScript build and type-check pass.
-- Vitest covers the upstream proxy/transform modules, the DSH adapter, and the
-  OpenAI gateway (auth, model listing, streaming passthrough, safety rules).
+- Vitest covers the upstream proxy/transform modules, the DSH adapter, the
+  OpenAI gateway (auth, model listing, streaming passthrough, safety rules),
+  and the first-use disclaimer consent gate.
 - Real DevEco inference requires a logged-in, real-name-verified Huawei
   account and is not part of automated tests. The upstream OAuth and forwarding
   paths are covered by its mocked tests.

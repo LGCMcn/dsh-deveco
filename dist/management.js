@@ -208,8 +208,11 @@ async function isOwnerRequest(ctx, req) {
 /**
  * Register the owner-authenticated management API and the browser settings
  * page. The client half is shipped as `client.js` next to the Host bundle.
+ * Disclaimer endpoints stay reachable before consent, because they are how a
+ * first-time owner reads and accepts the disclaimer; every other action
+ * requires a valid acceptance.
  */
-export function registerManagementUi(ctx, service) {
+export function registerManagementUi(ctx, service, disclaimer) {
     ensureOwnerScope(ctx);
     const handler = async (req, res) => {
         if (!(await isOwnerRequest(ctx, req))) {
@@ -219,6 +222,33 @@ export function registerManagementUi(ctx, service) {
         try {
             const url = new URL(req.url ?? "/", "http://localhost");
             const path = url.pathname.slice(MANAGEMENT_ROUTE_BASE.length) || "/";
+            if (req.method === "GET" && path === "/disclaimer") {
+                sendJson(res, 200, { ok: true, ...(await disclaimer.state()) });
+                return;
+            }
+            if (req.method === "POST" && path === "/disclaimer/accept") {
+                const body = asRecord(await readBody(req));
+                const locale = stringValue(body.locale) === "zh" ? "zh" : "en";
+                const state = await disclaimer.accept(locale, {
+                    hash: typeof body.hash === "string" ? body.hash : "",
+                    readToEnd: body.readToEnd === true,
+                    acknowledged: body.acknowledged === true,
+                });
+                sendJson(res, 200, { ok: true, ...state });
+                return;
+            }
+            if (req.method === "POST" && path === "/disclaimer/decline") {
+                sendJson(res, 200, { ok: true, ...(await disclaimer.decline()) });
+                return;
+            }
+            if (!(await disclaimer.state()).accepted) {
+                sendJson(res, 403, {
+                    ok: false,
+                    code: "disclaimer-required",
+                    error: "Read and accept the DevEco Code disclaimer before using this plugin.",
+                });
+                return;
+            }
             if (req.method === "GET" && path === "/settings") {
                 sendJson(res, 200, { ok: true, ...(await service.state()) });
                 return;

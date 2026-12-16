@@ -22,6 +22,7 @@ import {
   type GatewaySnapshot,
   type ManagementContext,
 } from "./management.js"
+import { createDisclaimerService, type DisclaimerCredentialStore } from "./disclaimer.js"
 import { runProxy, type DevEcoProxy } from "./proxy.js"
 
 export const name = "deveco"
@@ -32,6 +33,7 @@ export const inject = ["llm"]
 
 const DEFAULT_PORT = 17128
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"])
+const PLUGIN_BUNDLE_NAME = "dsh-deveco"
 
 export interface DevecoConfig {
   /** Loopback port of the built-in DevEco proxy. Defaults to DEVECO_PROXY_PORT or 17128. */
@@ -110,11 +112,15 @@ function gatewayBaseURL(hostname: string, port: number): string {
   return `http://${host}:${port}/v1`
 }
 
-interface CredentialsLike {
+interface CredentialsLike extends DisclaimerCredentialStore {
   resolve?: (ref: string) => Promise<{ value?: string } | undefined>
   describe?: (ref: string) => Promise<{ configured: boolean; writable: boolean; source?: string }>
   set?: (ref: string, value: string) => Promise<void>
   unset?: (ref: string) => Promise<void>
+}
+
+interface PluginManagerLike {
+  setBundleEnabled?(name: string, enabled: boolean): Promise<unknown>
 }
 
 interface ConfigEditorLike {
@@ -389,7 +395,14 @@ export function apply(ctx: DevecoContext, rawConfig: DevecoConfig = {}): void {
     log: ctx.logger,
   })
 
-  ctx.effect(() => {
+  // First-use disclaimer gate: the proxy, gateway, `deveco` provider route and
+  // model catalog stay off until the owner explicitly accepts the current
+  // disclaimer text. Accepting activates the runtime without reloading the
+  // plugin; declining disables the bundle through DSH's plugin manager.
+  let activated = false
+  const activateRuntime = async (): Promise<void> => {
+    if (disposed || activated) return
+    activated = true
     if (manageProxy) {
       void ensureProxy().catch((error: unknown) => {
         ctx.logger?.warn?.(`deveco: could not start the local proxy on ${baseURL}: ${errorMessage(error)}`)
@@ -398,8 +411,45 @@ export function apply(ctx: DevecoContext, rawConfig: DevecoConfig = {}): void {
     void startGatewayIfNeeded().catch((error: unknown) => {
       ctx.logger?.warn?.(`deveco: OpenAI-compatible API gateway could not start: ${errorMessage(error)}`)
     })
+    ctx.llm.registerAdapter([PROVIDER_ID], adapter)
+  }
+
+  const disablePlugin = async (): Promise<void> => {
+    activated = false
+    const manager = ctx.get("pluginManager") as PluginManagerLike | undefined
+    if (typeof manager?.setBundleEnabled === "function") {
+      await manager.setBundleEnabled(PLUGIN_BUNDLE_NAME, false)
+      return
+    }
+    // No plugin manager (CLI/headless hosts): stop local runtime immediately
+    // and leave the bundle selected so the disclaimer reappears next launch.
+    await stopGateway()
+    const running = proxy
+    proxy = null
+    if (running) {
+      try {
+        await running.stop()
+      } catch (error) {
+        ctx.logger?.warn?.(`deveco: failed to stop the local proxy cleanly: ${errorMessage(error)}`)
+      }
+    }
+  }
+
+  const disclaimer = createDisclaimerService({
+    getCredentials: () => credentials(),
+    activateRuntime,
+    disablePlugin,
+  })
+
+  ctx.effect(() => {
+    void disclaimer.state().then((state) => {
+      if (state.accepted) activateRuntime()
+    }).catch((error: unknown) => {
+      ctx.logger?.warn?.(`deveco: could not read disclaimer consent: ${errorMessage(error)}`)
+    })
     return async () => {
       disposed = true
+      activated = false
       await stopGateway()
       const running = proxy
       proxy = null
@@ -416,8 +466,7 @@ export function apply(ctx: DevecoContext, rawConfig: DevecoConfig = {}): void {
   // Optional UI: register only when the web carrier and owner connection are
   // present. The plugin's required inject list still contains only `llm`, so
   // headless/ACP compositions keep working without any web services.
-  ctx.inject?.(["webServer", "connection"], (scoped) => registerManagementUi(scoped, management))
-  ctx.llm.registerAdapter([PROVIDER_ID], adapter)
+  ctx.inject?.(["webServer", "connection"], (scoped) => registerManagementUi(scoped, management, disclaimer))
 }
 
 // Re-export the pure settings forms so unit tests and downstream tooling can

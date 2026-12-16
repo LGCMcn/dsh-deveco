@@ -75,10 +75,25 @@ describe("dsh-deveco client module", () => {
     expect(registrations.map((entry) => entry.name)).toEqual([
       "settings.section",
       "settings.section.icon",
+      "shell.overlay",
     ])
     expect(registrations[0]?.id).toBe("dsh-deveco")
     expect(registrations[0]?.options.label).toBeTypeOf("function")
     expect(registrations[0]?.options.locale).toBe("dsh-deveco")
+    expect(registrations[2]?.id).toBe("dsh-deveco.disclaimer")
+    expect(registrations[2]?.options.locale).toBe("dsh-deveco")
     expect(dictionaries[0]).toMatchObject({ zh: expect.any(Object), en: expect.any(Object) })
+    // The disclaimer dictionary covers the mandatory first-use dialog.
+    expect((dictionaries[0] as { zh: Record<string, string>; en: Record<string, string> }).zh)
+      .toMatchObject({
+        disclaimerAgree: "同意并启用",
+        disclaimerDecline: "不同意并停用插件",
+        disclaimerCheckbox: "我已阅读并同意以上免责声明",
+      })
+    expect((dictionaries[0] as { en: Record<string, string> }).en)
+      .toMatchObject({
+        disclaimerAgree: "Agree and enable",
+        disclaimerDecline: "Decline and disable plugin",
+      })
   })
 })

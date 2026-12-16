@@ -1,4 +1,5 @@
 import type { AdapterLogger } from "./dsh-adapter.js";
+import type { DisclaimerService } from "./disclaimer.js";
 export declare const MANAGEMENT_ROUTE_BASE = "/deveco-admin";
 export declare const CREDENTIAL_NAME = "DEVECO_OPENAI_API_KEY";
 export declare const DEFAULT_GATEWAY_PORT = 17129;
@@ -64,5 +65,8 @@ export declare function createManagementService(deps: ManagementDependencies): M
 /**
  * Register the owner-authenticated management API and the browser settings
  * page. The client half is shipped as `client.js` next to the Host bundle.
+ * Disclaimer endpoints stay reachable before consent, because they are how a
+ * first-time owner reads and accepts the disclaimer; every other action
+ * requires a valid acceptance.
  */
-export declare function registerManagementUi(ctx: ManagementContext, service: ManagementService): void;
+export declare function registerManagementUi(ctx: ManagementContext, service: ManagementService, disclaimer: DisclaimerService): void;

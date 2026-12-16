@@ -6,6 +6,7 @@ import { DevEcoAdapter } from "./dsh-adapter.js";
 import { PROVIDER_ID } from "./config.js";
 import { OpenAIGateway, desiredOpenAIGatewayConfig, isLoopbackHostname, resolveOpenAIGatewayConfig, } from "./openai-gateway.js";
 import { CREDENTIAL_NAME, createManagementService, registerManagementUi, } from "./management.js";
+import { createDisclaimerService } from "./disclaimer.js";
 import { runProxy } from "./proxy.js";
 export const name = "deveco";
 // Only `llm` is required. Optional services are accessed lazily or through
@@ -14,6 +15,7 @@ export const name = "deveco";
 export const inject = ["llm"];
 const DEFAULT_PORT = 17128;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+const PLUGIN_BUNDLE_NAME = "dsh-deveco";
 function validPort(value) {
     const port = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
     return typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535 ? port : undefined;
@@ -327,7 +329,15 @@ export function apply(ctx, rawConfig = {}) {
         getAttachments: () => ctx.get("attachments"),
         log: ctx.logger,
     });
-    ctx.effect(() => {
+    // First-use disclaimer gate: the proxy, gateway, `deveco` provider route and
+    // model catalog stay off until the owner explicitly accepts the current
+    // disclaimer text. Accepting activates the runtime without reloading the
+    // plugin; declining disables the bundle through DSH's plugin manager.
+    let activated = false;
+    const activateRuntime = async () => {
+        if (disposed || activated)
+            return;
+        activated = true;
         if (manageProxy) {
             void ensureProxy().catch((error) => {
                 ctx.logger?.warn?.(`deveco: could not start the local proxy on ${baseURL}: ${errorMessage(error)}`);
@@ -336,8 +346,44 @@ export function apply(ctx, rawConfig = {}) {
         void startGatewayIfNeeded().catch((error) => {
             ctx.logger?.warn?.(`deveco: OpenAI-compatible API gateway could not start: ${errorMessage(error)}`);
         });
+        ctx.llm.registerAdapter([PROVIDER_ID], adapter);
+    };
+    const disablePlugin = async () => {
+        activated = false;
+        const manager = ctx.get("pluginManager");
+        if (typeof manager?.setBundleEnabled === "function") {
+            await manager.setBundleEnabled(PLUGIN_BUNDLE_NAME, false);
+            return;
+        }
+        // No plugin manager (CLI/headless hosts): stop local runtime immediately
+        // and leave the bundle selected so the disclaimer reappears next launch.
+        await stopGateway();
+        const running = proxy;
+        proxy = null;
+        if (running) {
+            try {
+                await running.stop();
+            }
+            catch (error) {
+                ctx.logger?.warn?.(`deveco: failed to stop the local proxy cleanly: ${errorMessage(error)}`);
+            }
+        }
+    };
+    const disclaimer = createDisclaimerService({
+        getCredentials: () => credentials(),
+        activateRuntime,
+        disablePlugin,
+    });
+    ctx.effect(() => {
+        void disclaimer.state().then((state) => {
+            if (state.accepted)
+                activateRuntime();
+        }).catch((error) => {
+            ctx.logger?.warn?.(`deveco: could not read disclaimer consent: ${errorMessage(error)}`);
+        });
         return async () => {
             disposed = true;
+            activated = false;
             await stopGateway();
             const running = proxy;
             proxy = null;
@@ -354,8 +400,7 @@ export function apply(ctx, rawConfig = {}) {
     // Optional UI: register only when the web carrier and owner connection are
     // present. The plugin's required inject list still contains only `llm`, so
     // headless/ACP compositions keep working without any web services.
-    ctx.inject?.(["webServer", "connection"], (scoped) => registerManagementUi(scoped, management));
-    ctx.llm.registerAdapter([PROVIDER_ID], adapter);
+    ctx.inject?.(["webServer", "connection"], (scoped) => registerManagementUi(scoped, management, disclaimer));
 }
 // Re-export the pure settings forms so unit tests and downstream tooling can
 // inspect the same behavior without booting a DSH profile.

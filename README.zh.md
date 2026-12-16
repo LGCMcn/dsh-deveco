@@ -13,6 +13,7 @@
 - DSH 模型选择器中的原生 `deveco` 提供方。
 - 可选的 **OpenAI 兼容网关**：`GET /v1/models`、`GET /v1/models/{id}`、`POST /v1/chat/completions`。
 - **Web 管理页面**（设置 → DevEco Code，中英双语）：查看代理登录状态并登录/登出、开启/关闭网关、修改绑定地址与端口、保存/清除 API Key，以及查看项目仓库和维护者。
+- **首次使用免责声明门禁**：首次启用前必须在 DSH Web 界面阅读并同意免责声明；未同意前本地代理、`deveco` 提供方与 OpenAI 兼容网关都不会启动。
 - 网关默认只监听回环地址 `127.0.0.1:17129`，支持 Bearer Key 鉴权；未配置密钥时拒绝绑定非回环地址。
 - 插件进程内运行 DevEco 代理，无需额外常驻进程，无需安装 OpenCode。
 - 动态模型目录、上下文/输出上限、推理档位、流式输出、工具调用和用户图片输入。
@@ -29,6 +30,12 @@
 - 查看本项目仓库与维护者信息。
 
 页面调用需要 DSH 所有者登录态的 Host 路由（`/deveco-admin`），没有 DSH 浏览器会话 Cookie 的请求会被拒绝。修改网关设置时通过 DSH 配置编辑器保存插件配置并自动重载；修改 API Key 无需重启即可生效。页面只读取本插件自己的数据，不读取其他设置或文件。
+
+## 首次使用免责声明
+
+安装后首次加载（或免责声明文本更新后），DSH Web 界面会显示全屏免责声明对话框。在滚动到底部、勾选同意并点击 **同意并启用** 之前，插件不会启动本地代理、`deveco` 提供方路由和 OpenAI 兼容网关。点击 **不同意并停用插件** 会通过 DSH 插件管理器停用本插件。
+
+同意记录保存在 DSH 凭据存储的 `dsh-deveco/disclaimer` 条目中，只包含免责声明版本、文本哈希、同意时间和阅读语言，不含任何密钥。免责声明版本或文本变化后，对话框会再次出现。
 
 ## 架构
 
@@ -59,7 +66,7 @@ dsh plugin --profile <profile> add github:LGCMcn/dsh-deveco
 本仓库已提交 `dist/` 构建产物，没有 `prepare` 脚本，也没有安装时构建步骤，因此不需要 `allowBuilds` 授权。把 `<profile>` 换成你的 DSH profile 名称。
 
 - DSH Desktop：若你的版本在插件页支持 GitHub spec，可在 **插件 → 添加插件** 中填入 `github:LGCMcn/dsh-deveco`；否则使用上面的 `dsh` CLI 命令。
-- 预构建压缩包：从 [Releases](https://github.com/LGCMcn/dsh-deveco/releases) 下载 `dsh-deveco-0.2.1.tgz`，然后运行 `dsh plugin --profile <profile> add ./dsh-deveco-0.2.0.tgz`。
+- 预构建压缩包：从 [Releases](https://github.com/LGCMcn/dsh-deveco/releases) 下载 `dsh-deveco-0.2.2.tgz`，然后运行 `dsh plugin --profile <profile> add ./dsh-deveco-0.2.2.tgz`。
 - 如果安装时 DSH 正在运行且新 provider/网关没有出现，重启一次 DSH。
 
 ### 让 DSH Agent 一键安装
@@ -194,7 +201,7 @@ openaiApi:
 ## 验证状态
 
 - TypeScript 构建与类型检查通过。
-- Vitest 覆盖上游代理/协议转换模块、DSH 适配器以及 OpenAI 网关（鉴权、模型列表、流式透传、安全规则）。
+- Vitest 覆盖上游代理/协议转换模块、DSH 适配器、OpenAI 网关（鉴权、模型列表、流式透传、安全规则）以及首次使用免责声明门禁。
 - 真实 DevEco 推理需要已登录且完成实名认证的华为账号，自动化测试不包含真实账号请求；OAuth 与转发路径由上游的 mock 测试覆盖。
 - 已用真实 DSH `LlmRuntime` 验证 provider 注册、模型目录、错误归一化和一次 mock 流式请求。
 
