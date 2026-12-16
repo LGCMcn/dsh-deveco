@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DevEco Code",
+    "description": "把华为 DevEco Code 模型（GLM-5.3-DevEco、DeepSeek-V4.1-Flash-1017）以 deveco 提供方加入 DSH 模型选择器，并可选在 http://127.0.0.1:17129/v1 提供 OpenAI 兼容 API（对非回环地址开放前请设置 DEVECO_OPENAI_API_KEY）。先打开 http://127.0.0.1:17128/v2/login 用中国大陆华为账号登录，再新建会话并选择 DevEco 模型。插件会在本机回环地址启动代理，同端口已有 opencode-deveco 代理时直接复用；OAuth 凭证保存在上游 opencode-deveco 的令牌文件中。"
+  }
+}

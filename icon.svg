@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="DevEco Code">
+  <path d="M9 18a9 9 0 0 1 9-9h2.2c4.8 0 7.8 3.3 7.8 9s-3 9-7.8 9H18a9 9 0 0 1-9-9Z" fill="none" stroke="#3b7ddd" stroke-width="2.6"/>
+  <path d="M17 12.5h3.1c2.7 0 4.3 2 4.3 5.5s-1.6 5.5-4.3 5.5H17Z" fill="#3b7ddd"/>
+  <circle cx="10" cy="18" r="2.2" fill="#f0a43a"/>
+  <path d="M18 18h7" fill="none" stroke="#f0a43a" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

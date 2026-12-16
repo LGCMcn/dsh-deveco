@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DevEco Code",
+    "description": "Adds Huawei DevEco Code models (GLM-5.3-DevEco and DeepSeek-V4.1-Flash-1017) to the DSH model selector under the deveco provider, and optionally exposes the same upstream through an OpenAI-compatible API at http://127.0.0.1:17129/v1 (set DEVECO_OPENAI_API_KEY and a non-loopback host before exposing it beyond localhost). Sign in with a mainland-China Huawei account at http://127.0.0.1:17128/v2/login, then start a new session and pick a DevEco model. The plugin starts a loopback-only proxy, reuses an existing opencode-deveco proxy on the same port, and keeps OAuth credentials in the upstream opencode-deveco token file."
+  }
+}

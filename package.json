@@ -1,0 +1,72 @@
+{
+  "name": "dsh-deveco",
+  "version": "0.2.0",
+  "description": "DeepSeek Harness plugin for Huawei DevEco Code: native deveco provider plus an optional OpenAI-compatible /v1 API gateway.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "LGCMcn",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LGCMcn/dsh-deveco.git"
+  },
+  "homepage": "https://github.com/LGCMcn/dsh-deveco#readme",
+  "bugs": {
+    "url": "https://github.com/LGCMcn/dsh-deveco/issues"
+  },
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "locale",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "README.zh.md",
+    "LICENSE",
+    "NOTICE.md"
+  ],
+  "engines": {
+    "node": ">=20.11.0",
+    "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/daemon.js",
+    "start:proxy": "node dist/proxy.js",
+    "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "undici": "^6.29.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.9"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "deveco",
+    "deveco-code",
+    "huawei",
+    "harmonyos",
+    "opencode",
+    "openai-compatible",
+    "openai-api",
+    "llm-gateway"
+  ]
+}

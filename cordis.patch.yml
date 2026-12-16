@@ -1,0 +1,7 @@
+# Inserts the DevEco Code provider plugin. Its route appears as `deveco` in
+# DSH's model selector; no existing provider or default-model configuration is
+# replaced.
+- insert:
+    - id: deveco
+      name: dsh-deveco
+      config: {}
