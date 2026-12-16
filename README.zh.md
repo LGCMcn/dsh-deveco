@@ -12,10 +12,23 @@
 
 - DSH 模型选择器中的原生 `deveco` 提供方。
 - 可选的 **OpenAI 兼容网关**：`GET /v1/models`、`GET /v1/models/{id}`、`POST /v1/chat/completions`。
+- **Web 管理页面**（设置 → DevEco Code，中英双语）：查看代理登录状态并登录/登出、开启/关闭网关、修改绑定地址与端口、保存/清除 API Key，以及查看项目仓库和维护者。
 - 网关默认只监听回环地址 `127.0.0.1:17129`，支持 Bearer Key 鉴权；未配置密钥时拒绝绑定非回环地址。
 - 插件进程内运行 DevEco 代理，无需额外常驻进程，无需安装 OpenCode。
 - 动态模型目录、上下文/输出上限、推理档位、流式输出、工具调用和用户图片输入。
 - 不修改已有 provider 配置，也不修改默认模型。
+
+## Web 管理界面
+
+打开 DSH **设置 → DevEco Code** 可以：
+
+- 查看内部代理是否已登录，打开华为登录页或退出登录；
+- 开启/关闭 OpenAI 兼容网关；
+- 设置绑定地址（`127.0.0.1`、`0.0.0.0` 或局域网 IP）和端口；
+- 保存或清除网关 API Key（存入 DSH 凭据存储，不再显示，也不会写进 `cordis.patch.yml`）；
+- 查看本项目仓库与维护者信息。
+
+页面调用需要 DSH 所有者登录态的 Host 路由（`/deveco-admin`），没有 DSH 浏览器会话 Cookie 的请求会被拒绝。修改网关设置时通过 DSH 配置编辑器保存插件配置并自动重载；修改 API Key 无需重启即可生效。页面只读取本插件自己的数据，不读取其他设置或文件。
 
 ## 架构
 
@@ -46,7 +59,7 @@ dsh plugin --profile <profile> add github:LGCMcn/dsh-deveco
 本仓库已提交 `dist/` 构建产物，没有 `prepare` 脚本，也没有安装时构建步骤，因此不需要 `allowBuilds` 授权。把 `<profile>` 换成你的 DSH profile 名称。
 
 - DSH Desktop：若你的版本在插件页支持 GitHub spec，可在 **插件 → 添加插件** 中填入 `github:LGCMcn/dsh-deveco`；否则使用上面的 `dsh` CLI 命令。
-- 预构建压缩包：从 [Releases](https://github.com/LGCMcn/dsh-deveco/releases) 下载 `dsh-deveco-0.2.0.tgz`，然后运行 `dsh plugin --profile <profile> add ./dsh-deveco-0.2.0.tgz`。
+- 预构建压缩包：从 [Releases](https://github.com/LGCMcn/dsh-deveco/releases) 下载 `dsh-deveco-0.2.1.tgz`，然后运行 `dsh plugin --profile <profile> add ./dsh-deveco-0.2.0.tgz`。
 - 如果安装时 DSH 正在运行且新 provider/网关没有出现，重启一次 DSH。
 
 ### 让 DSH Agent 一键安装

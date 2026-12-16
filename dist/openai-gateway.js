@@ -35,17 +35,28 @@ function parsePort(value) {
     return typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535 ? port : undefined;
 }
 /**
+ * Resolve the requested gateway bind settings without validating keys. This is
+ * also what management surfaces show before a gateway has successfully started.
+ */
+export function desiredOpenAIGatewayConfig(config, env = process.env) {
+    const openai = config ?? {};
+    return {
+        enabled: openai.enabled ?? parseBoolean(env.DEVECO_OPENAI_API_ENABLED) ?? true,
+        hostname: (openai.hostname ?? env.DEVECO_OPENAI_API_HOST ?? "127.0.0.1").trim(),
+        port: parsePort(openai.port) ?? parsePort(env.DEVECO_OPENAI_API_PORT) ?? DEFAULT_PORT,
+    };
+}
+/**
  * Resolve the optional gateway settings. A non-loopback bind is refused unless
  * at least one API key is configured, so a configuration mistake cannot expose
  * an unauthenticated model endpoint to the LAN or the internet.
  */
-export function resolveOpenAIGatewayConfig(config, internalProxyPort, env = process.env) {
+export function resolveOpenAIGatewayConfig(config, internalProxyPort, env = process.env, options = {}) {
     const openai = config ?? {};
-    const enabled = openai.enabled ?? parseBoolean(env.DEVECO_OPENAI_API_ENABLED) ?? true;
-    if (!enabled)
+    const desired = desiredOpenAIGatewayConfig(config, env);
+    if (!desired.enabled)
         return undefined;
-    const hostname = (openai.hostname ?? env.DEVECO_OPENAI_API_HOST ?? "127.0.0.1").trim();
-    const port = parsePort(openai.port) ?? parsePort(env.DEVECO_OPENAI_API_PORT) ?? DEFAULT_PORT;
+    const { hostname, port } = desired;
     if (port === internalProxyPort) {
         throw new Error("openaiApi.port must differ from the internal DevEco proxy port");
     }
@@ -60,7 +71,7 @@ export function resolveOpenAIGatewayConfig(config, internalProxyPort, env = proc
         addKey(key);
     const keyEnvName = openai.apiKeyEnv?.trim() || "DEVECO_OPENAI_API_KEY";
     addKey(env[keyEnvName]);
-    if (!isLoopbackHostname(hostname) && keys.length === 0) {
+    if (!isLoopbackHostname(hostname) && keys.length === 0 && options.credentialKeyConfigured !== true) {
         throw new Error(`openaiApi.hostname "${hostname}" is not loopback; configure ${keyEnvName} (or openaiApi.apiKeys) before exposing the API beyond localhost`);
     }
     return { hostname, port, apiKeys: [...new Set(keys)] };
@@ -138,6 +149,9 @@ export class OpenAIGateway {
     ensureProxy;
     fetchImpl;
     log;
+    verifyApiKey;
+    hasApiKey;
+    requireAuth;
     server = null;
     actualPort = null;
     constructor(options) {
@@ -148,6 +162,9 @@ export class OpenAIGateway {
         this.ensureProxy = options.ensureProxy;
         this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
         this.log = options.log;
+        this.verifyApiKey = options.verifyApiKey;
+        this.hasApiKey = options.hasApiKey;
+        this.requireAuth = options.requireAuth === true;
     }
     async start() {
         if (this.server)
@@ -197,8 +214,21 @@ export class OpenAIGateway {
     getPort() {
         return this.actualPort ?? this.requestedPort;
     }
-    isAuthorized(req) {
-        if (this.apiKeys.length === 0)
+    getHostname() {
+        return this.hostname;
+    }
+    async isAuthorized(req) {
+        let dynamicKeyConfigured = false;
+        if (this.hasApiKey) {
+            try {
+                dynamicKeyConfigured = await this.hasApiKey();
+            }
+            catch {
+                dynamicKeyConfigured = false;
+            }
+        }
+        const authRequired = this.requireAuth || this.apiKeys.length > 0 || dynamicKeyConfigured;
+        if (!authRequired)
             return true;
         const authorization = req.headers.authorization;
         let candidate = "";
@@ -212,7 +242,16 @@ export class OpenAIGateway {
         if (!candidate)
             return false;
         const digest = shortHash(candidate);
-        return this.apiKeys.some((key) => timingSafeEqual(digest, shortHash(key)));
+        if (this.apiKeys.some((key) => timingSafeEqual(digest, shortHash(key))))
+            return true;
+        if (!this.verifyApiKey)
+            return false;
+        try {
+            return (await this.verifyApiKey(candidate)) === true;
+        }
+        catch {
+            return false;
+        }
     }
     async fetchModels(signal) {
         await this.ensureProxy?.();
@@ -347,7 +386,7 @@ export class OpenAIGateway {
             sendJson(res, 200, { status: "ok" });
             return;
         }
-        if (!this.isAuthorized(req)) {
+        if (!(await this.isAuthorized(req))) {
             sendJson(res, 401, openAIError("Incorrect API key provided.", "invalid_request_error", "invalid_api_key"), { "www-authenticate": "Bearer" });
             return;
         }

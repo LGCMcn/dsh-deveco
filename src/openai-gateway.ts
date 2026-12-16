@@ -45,6 +45,12 @@ export interface ResolvedOpenAIGatewayConfig {
   apiKeys: string[]
 }
 
+export interface OpenAIGatewayDesiredConfig {
+  enabled: boolean
+  hostname: string
+  port: number
+}
+
 function parseBoolean(value: string | undefined): boolean | undefined {
   if (value === undefined) return undefined
   const normalized = value.trim().toLowerCase()
@@ -59,6 +65,22 @@ function parsePort(value: unknown): number | undefined {
 }
 
 /**
+ * Resolve the requested gateway bind settings without validating keys. This is
+ * also what management surfaces show before a gateway has successfully started.
+ */
+export function desiredOpenAIGatewayConfig(
+  config: OpenAIGatewayConfig | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): OpenAIGatewayDesiredConfig {
+  const openai = config ?? {}
+  return {
+    enabled: openai.enabled ?? parseBoolean(env.DEVECO_OPENAI_API_ENABLED) ?? true,
+    hostname: (openai.hostname ?? env.DEVECO_OPENAI_API_HOST ?? "127.0.0.1").trim(),
+    port: parsePort(openai.port) ?? parsePort(env.DEVECO_OPENAI_API_PORT) ?? DEFAULT_PORT,
+  }
+}
+
+/**
  * Resolve the optional gateway settings. A non-loopback bind is refused unless
  * at least one API key is configured, so a configuration mistake cannot expose
  * an unauthenticated model endpoint to the LAN or the internet.
@@ -67,13 +89,13 @@ export function resolveOpenAIGatewayConfig(
   config: OpenAIGatewayConfig | undefined,
   internalProxyPort: number,
   env: NodeJS.ProcessEnv = process.env,
+  options: { credentialKeyConfigured?: boolean } = {},
 ): ResolvedOpenAIGatewayConfig | undefined {
   const openai = config ?? {}
-  const enabled = openai.enabled ?? parseBoolean(env.DEVECO_OPENAI_API_ENABLED) ?? true
-  if (!enabled) return undefined
+  const desired = desiredOpenAIGatewayConfig(config, env)
+  if (!desired.enabled) return undefined
 
-  const hostname = (openai.hostname ?? env.DEVECO_OPENAI_API_HOST ?? "127.0.0.1").trim()
-  const port = parsePort(openai.port) ?? parsePort(env.DEVECO_OPENAI_API_PORT) ?? DEFAULT_PORT
+  const { hostname, port } = desired
   if (port === internalProxyPort) {
     throw new Error("openaiApi.port must differ from the internal DevEco proxy port")
   }
@@ -87,7 +109,7 @@ export function resolveOpenAIGatewayConfig(
   const keyEnvName = openai.apiKeyEnv?.trim() || "DEVECO_OPENAI_API_KEY"
   addKey(env[keyEnvName])
 
-  if (!isLoopbackHostname(hostname) && keys.length === 0) {
+  if (!isLoopbackHostname(hostname) && keys.length === 0 && options.credentialKeyConfigured !== true) {
     throw new Error(
       `openaiApi.hostname "${hostname}" is not loopback; configure ${keyEnvName} (or openaiApi.apiKeys) before exposing the API beyond localhost`,
     )
@@ -102,6 +124,12 @@ export interface OpenAIGatewayOptions {
   hostname: string
   port: number
   apiKeys?: readonly string[]
+  /** Per-request dynamic key check, used for keys held by DSH's credential store. */
+  verifyApiKey?: (candidate: string) => boolean | Promise<boolean>
+  /** Whether a dynamic key is currently configured; enables auth without restart. */
+  hasApiKey?: () => boolean | Promise<boolean>
+  /** Fail closed without a key on non-loopback binds, even if the key is removed later. */
+  requireAuth?: boolean
   ensureProxy?: () => Promise<void> | void
   fetchImpl?: typeof fetch
   log?: AdapterLogger
@@ -190,6 +218,9 @@ export class OpenAIGateway {
   private readonly ensureProxy: (() => Promise<void> | void) | undefined
   private readonly fetchImpl: typeof fetch
   private readonly log: AdapterLogger | undefined
+  private readonly verifyApiKey: ((candidate: string) => boolean | Promise<boolean>) | undefined
+  private readonly hasApiKey: (() => boolean | Promise<boolean>) | undefined
+  private readonly requireAuth: boolean
   private server: http.Server | null = null
   private actualPort: number | null = null
 
@@ -201,6 +232,9 @@ export class OpenAIGateway {
     this.ensureProxy = options.ensureProxy
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
     this.log = options.log
+    this.verifyApiKey = options.verifyApiKey
+    this.hasApiKey = options.hasApiKey
+    this.requireAuth = options.requireAuth === true
   }
 
   async start(): Promise<void> {
@@ -251,8 +285,22 @@ export class OpenAIGateway {
     return this.actualPort ?? this.requestedPort
   }
 
-  private isAuthorized(req: http.IncomingMessage): boolean {
-    if (this.apiKeys.length === 0) return true
+  getHostname(): string {
+    return this.hostname
+  }
+
+  private async isAuthorized(req: http.IncomingMessage): Promise<boolean> {
+    let dynamicKeyConfigured = false
+    if (this.hasApiKey) {
+      try {
+        dynamicKeyConfigured = await this.hasApiKey()
+      } catch {
+        dynamicKeyConfigured = false
+      }
+    }
+    const authRequired = this.requireAuth || this.apiKeys.length > 0 || dynamicKeyConfigured
+    if (!authRequired) return true
+
     const authorization = req.headers.authorization
     let candidate = ""
     if (typeof authorization === "string") {
@@ -261,8 +309,15 @@ export class OpenAIGateway {
     }
     if (!candidate && typeof req.headers["x-api-key"] === "string") candidate = req.headers["x-api-key"].trim()
     if (!candidate) return false
+
     const digest = shortHash(candidate)
-    return this.apiKeys.some((key) => timingSafeEqual(digest, shortHash(key)))
+    if (this.apiKeys.some((key) => timingSafeEqual(digest, shortHash(key)))) return true
+    if (!this.verifyApiKey) return false
+    try {
+      return (await this.verifyApiKey(candidate)) === true
+    } catch {
+      return false
+    }
   }
 
   private async fetchModels(signal: AbortSignal): Promise<Record<string, unknown>[]> {
@@ -398,7 +453,7 @@ export class OpenAIGateway {
       sendJson(res, 200, { status: "ok" })
       return
     }
-    if (!this.isAuthorized(req)) {
+    if (!(await this.isAuthorized(req))) {
       sendJson(
         res,
         401,

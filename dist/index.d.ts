@@ -1,5 +1,6 @@
 import { type AdapterLogger } from "./dsh-adapter.js";
-import { type OpenAIGatewayConfig } from "./openai-gateway.js";
+import { desiredOpenAIGatewayConfig, type OpenAIGatewayConfig } from "./openai-gateway.js";
+import { type ManagementContext } from "./management.js";
 export declare const name = "deveco";
 export declare const inject: string[];
 export interface DevecoConfig {
@@ -12,18 +13,20 @@ export interface DevecoConfig {
     /** Optional OpenAI-compatible API gateway in front of the loopback proxy. */
     openaiApi?: OpenAIGatewayConfig;
 }
-interface DevecoContext {
+interface DevecoContext extends ManagementContext {
     llm: {
         registerAdapter(providers: string[], adapter: unknown): unknown;
     };
     effect(callback: () => (() => void | Promise<void>) | void, label?: string): unknown;
     get(name: string): unknown;
+    inject?(services: string[], callback: (ctx: DevecoContext) => (() => void) | void): unknown;
+    connection?: unknown;
     logger?: AdapterLogger;
 }
 /**
  * Cordis entry point. Starts the loopback proxy (reusing an existing
  * opencode-deveco proxy on the same port), registers the `deveco` LLM route,
- * and starts the optional OpenAI-compatible gateway on localhost.
+ * and starts the optional OpenAI-compatible gateway.
  */
 export declare function apply(ctx: DevecoContext, rawConfig?: DevecoConfig): void;
-export {};
+export { desiredOpenAIGatewayConfig };

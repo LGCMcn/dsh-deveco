@@ -17,6 +17,9 @@ DeepSeek Harness (DSH) plugin for **Huawei DevEco Code**. It registers a native
 - Native `deveco` provider in the DSH model selector.
 - Optional **OpenAI-compatible gateway**: `GET /v1/models`,
   `GET /v1/models/{id}`, `POST /v1/chat/completions`.
+- A **Web settings page** under **Settings → DevEco Code** (English/Chinese):
+  proxy login/logout state, gateway enable switch, bind host, port, API key
+  management, and project/developer information.
 - The gateway is loopback-only by default (`127.0.0.1:17129`) and supports
   Bearer-key authentication. A non-loopback bind is refused unless an API key
   is configured.
@@ -24,6 +27,24 @@ DeepSeek Harness (DSH) plugin for **Huawei DevEco Code**. It registers a native
 - Dynamic model catalog, context/output limits, reasoning levels, streaming,
   tool calls and user-image input.
 - Does not modify existing providers or the default model.
+
+## Web settings page
+
+Open DSH **Settings → DevEco Code** to:
+
+- see whether the internal proxy is signed in, open the Huawei login page, or
+  sign out;
+- turn the OpenAI-compatible gateway on/off;
+- set the bind host (`127.0.0.1`, `0.0.0.0`, or a LAN address) and port;
+- save or clear the gateway API key (stored in DSH's credential store, never
+  displayed again, and never written into `cordis.patch.yml`);
+- view the project repository and maintainer.
+
+The page calls an owner-authenticated Host route (`/deveco-admin`); requests
+without the DSH browser session cookie are rejected. Changing gateway settings
+saves the plugin config through DSH's configuration editor and the plugin
+reloads automatically. Changing the API key takes effect without a restart.
+The page displays only plugin data; it does not read other settings or files.
 
 ## Architecture
 
@@ -62,7 +83,7 @@ with your DSH profile name.
 - DSH Desktop: open **Plugins → Add plugin** and use the GitHub spec
   `github:LGCMcn/dsh-deveco` if your build accepts specs there; otherwise run
   the command above with the `dsh` CLI.
-- Prebuilt tarball: download `dsh-deveco-0.2.0.tgz` from the
+- Prebuilt tarball: download `dsh-deveco-0.2.1.tgz` from the
   [releases page](https://github.com/LGCMcn/dsh-deveco/releases) and run
   `dsh plugin --profile <profile> add ./dsh-deveco-0.2.0.tgz`.
 - Restart DSH if the plugin was installed while DSH was running and the new
